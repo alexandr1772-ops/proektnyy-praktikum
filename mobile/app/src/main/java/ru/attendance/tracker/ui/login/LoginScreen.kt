@@ -41,12 +41,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,13 +119,18 @@ fun LoginScreen(
     onLogin: suspend (login: String, password: String) -> Unit,
     modifier: Modifier = Modifier,
     modeHint: String = "",
+    useApi: Boolean = false,
+    apiUrl: String = "http://10.0.2.2:8000",
+    onConnectionChange: ((useApi: Boolean, apiUrl: String) -> Unit)? = null,
 ) {
     var login by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var submitted by rememberSaveable { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
     var signingIn by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var draftUrl by rememberSaveable(apiUrl) { mutableStateOf(apiUrl) }
     val scope = rememberCoroutineScope()
 
     val colors = LocalAppColors.current
@@ -325,8 +333,87 @@ fun LoginScreen(
             }
 
             if (modeHint.isNotBlank()) {
-                Text(modeHint, color = colors.muted, textAlign = TextAlign.Center,
-                    modifier = Modifier.width(contentWidth).padding(top = 12.dp))
+                Text(
+                    modeHint,
+                    color = colors.muted,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(contentWidth).padding(start = m.u(51f), end = m.u(51f), top = 12.dp),
+                )
+            }
+
+            if (onConnectionChange != null) {
+                TextButton(
+                    onClick = { settingsOpen = !settingsOpen },
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    Icon(Icons.Outlined.Settings, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (useApi) "Подключение: Сервер API" else "Подключение: Демо-режим",
+                        color = colors.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                if (settingsOpen) {
+                    Column(
+                        modifier = Modifier
+                            .width(contentWidth)
+                            .padding(horizontal = m.u(51f), vertical = 4.dp)
+                            .background(colors.card, RoundedCornerShape(16.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            listOf(false to "Демо", true to "Сервер API").forEachIndexed { idx, (targetApi, label) ->
+                                val selected = useApi == targetApi
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = if (idx == 0) 6.dp else 0.dp)
+                                        .background(if (selected) colors.primary else colors.soft, RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            loginError = null
+                                            onConnectionChange(targetApi, draftUrl.ifBlank { apiUrl })
+                                        }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) colors.onPrimary else colors.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                        if (useApi) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = draftUrl,
+                                onValueChange = { draftUrl = it },
+                                label = { Text("Адрес API (например http://10.0.2.2:8000)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    loginError = null
+                                    onConnectionChange(true, draftUrl.trim().ifBlank { apiUrl })
+                                    settingsOpen = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text("Применить адрес")
+                            }
+                        }
+                    }
+                }
             }
 
             // Запас снизу, чтобы кнопка не лежала на волнах и не пряталась под панелью жестов

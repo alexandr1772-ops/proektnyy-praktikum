@@ -21,11 +21,26 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "ATTENDANCE_SOURCE", "\"$attendanceSource\"")
         buildConfigField("String", "ATTENDANCE_API_URL", "\"$attendanceApiUrl\"")
+        buildConfigField("boolean", "ALLOW_HTTP", "false")
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "ALLOW_HTTP", "true")
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+        create("fast") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "ALLOW_HTTP", "true")
         }
     }
 
@@ -54,6 +69,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

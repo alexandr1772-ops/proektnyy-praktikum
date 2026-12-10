@@ -142,12 +142,10 @@ internal fun ManageScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Данные",
-            subtitle = "Группы, студенты, предметы и занятия",
-            trailing = {
-                if (group != null && (entity == Entity.Lessons || entity == Entity.Students)) {
-                    GroupChip(group.name, journal.groups.map { it.name }, onGroupChange)
-                }
-            },
+            subtitle = "Справочники и расписание",
+            contextChip = if (group != null && (entity == Entity.Lessons || entity == Entity.Students)) {
+                { GroupChip(group.name, journal.groups.map { it.name }, onGroupChange) }
+            } else null,
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp),
