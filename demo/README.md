@@ -1,50 +1,44 @@
-# Демонстрация спринта 2
+# Защита трекера посещаемости
 
-## Запуск
+## Подготовка
 
-Из корня репозитория запустите `docker compose up --build`. Проверьте `http://localhost:8000/health/db` и откройте Swagger UI по адресу `http://localhost:8000/docs`.
-
-## Журнал посещаемости
-
-1. Через `POST /auth/login` войдите как администратор с данными из `.env` или демонстрационными значениями из `compose.yaml`. Скопируйте `access_token` в **Authorize**.
-2. Создайте группу через `POST /groups`, двух студентов через `POST /students`, предмет через `POST /subjects` и пару на сегодняшнюю дату через `POST /lessons`. Для одного студента передайте `"account": {"login": "demo-student", "password": "demo-student-pass"}`.
-3. Вызовите `POST /lessons/{lesson_id}/attendance/batch`. Передайте тело ниже и подставьте ID второго студента. Первый получит статус `present` автоматически.
-
-```json
-{"overrides": [{"student_id": 17, "status": "absent", "note": "Не пришёл"}]}
-```
-
-4. Возьмите два ID из ответа. Через `PATCH /attendance/{attendance_id}` поставьте первому `late`, второму `excused`. Через `GET /lessons/{lesson_id}/attendance` проверьте отметки. Повторите создание отдельной отметки для той же пары и студента. API вернёт `409`.
-5. Покажите `GET /stats/students/{student_id}`, `GET /stats/groups/{group_id}` и `GET /stats/subjects/{subject_id}`. При двух отметках `late` и `excused` процент группы равен 50.
-6. Импортируйте студента и скачайте CSV-отчёт по командам ниже. Создайте CSV с заголовком `full_name` и именем нового студента на второй строке.
-7. Войдите под `demo-student`, обновите токен в Swagger и попробуйте открыть статистику второго студента. API вернёт `403`. С тем же токеном запросите `GET /risk?group_id={group_id}&student_id={student_id}` для своего ID и покажите `risk_probability`.
-8. Покажите результаты pytest и метрики модели командами ниже. Для сдачи проверьте `git log --oneline` и наличие коммитов всех участников.
-
-## CSV из PowerShell
-
-Подставьте ID группы и токен администратора.
+Из корня репозитория запустите демо на отдельном томе.
 
 ```powershell
-$group = 3
-$token = 'access_token_из_ответа'
-curl.exe --fail-with-body -H "Authorization: Bearer $token" -H "Content-Type: text/csv" --data-binary "@students.csv" "http://localhost:8000/groups/$group/students/import"
-curl.exe --fail-with-body -H "Authorization: Bearer $token" -o attendance.csv "http://localhost:8000/groups/$group/attendance.csv"
+docker compose --env-file .env.example -p attendance-defense up --build
 ```
 
-## Тесты и модель
+Откройте [Swagger UI](http://127.0.0.1:8000/docs) и [проверку БД](http://127.0.0.1:8000/health/db). Для каждого входа выполните `POST /auth/login` и вставьте полученный `access_token` через **Authorize**. Логины `demo-teacher` и `demo-student` используют свои пароли из [.env.example](../.env.example). Студент на демо — Иванов Иван из IS-21.
 
-```powershell
-cd backend
-python -m pip install -r requirements-dev.txt
-python -m pytest -q tests --cov=app --cov-report=term-missing --cov-fail-under=40
-python -m app.risk_model
-```
+## Сценарий на 5–7 минут
 
-GitHub Actions также запускает сценарий демо через HTTP на Docker Compose с PostgreSQL.
-Для локального повтора запустите свежий тестовый стенд с отдельной БД.
-Передайте пароль администратора через переменную окружения `ADMIN_PASSWORD`
-при запуске Compose и pytest. Если меняли логин, так же передайте `ADMIN_LOGIN`.
-Из каталога `backend` выполните:
+| Время | Кто показывает | Что открыть |
+| --- | --- | --- |
+| 0:00–1:00 | DevOps / QA | Команда запуска, `/health/db`, результат CI и покрытие. |
+| 1:00–2:00 | Разработчик интерфейса | Группа IS-21 и журнал недели. У сегодняшней второй пары пока нет отметок. |
+| 2:00–4:00 | Backend | Вход преподавателя, сохранение отметок, переход риска с `medium` на `high`, причины и время расчёта. |
+| 4:00–5:00 | Разработчик интерфейса | Вход студента, новый пропуск и собственная статистика. |
+| 5:00–7:00 | Backend и QA | Сводка группы, метрики, схема БД, README и коммиты участников. |
+
+### Сквозной сценарий в Swagger
+
+1. Войдите как `demo-teacher`. Возьмите ID IS-21 из `GET /groups`. В `GET /groups/{group_id}/journal` найдите ID сегодняшней второй пары и ID Иванова Ивана.
+2. Запросите `GET /risk?group_id={group_id}&student_id={student_id}`. На свежей демо-базе оценка Иванова около 0,4917, уровень `medium`.
+3. Выполните `POST /lessons/{lesson_id}/attendance/batch`. Подставьте ID Иванова в тело ниже. Остальным студентам API поставит `present`.
+
+   ```json
+   {"overrides": [{"student_id": 1, "status": "absent", "note": "Пропуск на демо"}]}
+   ```
+
+4. Покажите `GET /risk?group_id={group_id}&risk_level=high`. Оценка Иванова около 0,5770. В ответе видны причины и дата сохранённого расчёта. Покажите `GET /stats/groups/{group_id}/weekly-summary`.
+5. Войдите как `demo-student` и замените токен. Покажите первую запись в `GET /notifications/absences`, статистику Иванова и журнал недели. Для проверки доступа запросите статистику другого студента и покажите HTTP 403.
+6. Если нужно повторить на том же томе, через `PATCH /attendance/{attendance_id}` поставьте Иванову `present`, проверьте исчезновение уведомления и верните `absent` этим же запросом. Массовое создание предназначено для пары без отметок.
+
+Из папки `backend` команда `python -m app.risk_model` воспроизводит accuracy 0,76 и F1 0,6066 на 200 синтетических контрольных примерах. В [описании модели](../docs/ml_plan.md) перечислены признаки и условия расчёта.
+
+## Проверки через HTTP
+
+CI запускает регрессию спринта 2 и сценарий спринтов 3 и 4 на отдельной базе PostgreSQL. Чтобы повторить регрессию спринта 2 локально, передайте тот же логин и пароль администратора, с которыми запустили Compose, и выполните из папки `backend`:
 
 ```powershell
 $env:SPRINT2_E2E_BASE_URL = 'http://127.0.0.1:8000'
@@ -52,8 +46,6 @@ python -m pytest -q e2e
 Remove-Item Env:SPRINT2_E2E_BASE_URL
 ```
 
-Сценарий записывает тестовые данные в БД стенда.
+Для проверки спринтов 3 и 4 запустите свежий демо-стенд на значениях из `.env.example` и выполните `python backend/tests/postgres_smoke.py` из корня проекта. Обе проверки записывают тестовые отметки.
 
-## Проверка с телефона
-
-На телефоне в той же Wi-Fi сети откройте `http://<локальный-IP-ноутбука>:8000/health`. Порт Compose опубликован как `8000:8000`. Пример успешной проверки в Android-приложении — [mobile_health_ok.jpg](mobile_health_ok.jpg).
+[Снимок Android-клиента](mobile_health_ok.jpg) · [Макеты экранов](../mobile/mockups) · [README проекта](../README.md)
