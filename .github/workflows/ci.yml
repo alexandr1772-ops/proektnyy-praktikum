@@ -24,7 +24,18 @@ jobs:
 
       - name: Run API tests
         working-directory: backend
-        run: python -m pytest -q tests --cov=app --cov-report=term-missing --cov-fail-under=80
+        run: python -m pytest -q tests --junitxml=test-results.xml --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=80
+
+      - name: Save test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            backend/test-results.xml
+            backend/coverage.xml
+            backend/htmlcov
+          if-no-files-found: warn
 
       - name: Configure local demo environment
         run: cp .env.example .env

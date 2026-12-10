@@ -106,10 +106,17 @@ API_BIND_HOST=127.0.0.1
 ```bash
 cd backend
 python -m pip install -r requirements-dev.txt
-python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
+python -m pytest -q tests --cov=app --cov-report=term-missing --cov-report=html --cov-fail-under=80
 ```
 
 На каждый PR GitHub Actions запускает pytest с порогом покрытия 80%, проверяет Compose и выполняет сквозной сценарий с PostgreSQL.
+
+Отчёты JUnit, XML и HTML покрытия доступны в артефакте `backend-test-reports`
+на странице прогона GitHub Actions. Локальный HTML-отчёт открывается из
+`backend/htmlcov/index.html`. QA-проверки спринтов 3–4 также проверяют изоляцию
+чужих групп, границы недели и сохранность прогноза при отказе массовой отметки.
+
+[Протокол QA спринтов 3–4 и подготовка к защите](docs/qa-sprints-3-4.md).
 
 ## ML-функция
 
