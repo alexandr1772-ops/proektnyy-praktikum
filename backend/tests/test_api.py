@@ -1,9 +1,3 @@
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-os.environ["ADMIN_LOGIN"] = "admin"
-os.environ["ADMIN_PASSWORD"] = "test-password"
-
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -43,3 +37,22 @@ def test_login_and_demo_endpoints():
         lessons = client.get("/lessons")
         assert lessons.status_code == 200
         assert len(lessons.json()) > 0
+
+
+def test_seeded_demo_roles_and_unmarked_pair():
+    with TestClient(app) as client:
+        teacher = client.post("/auth/login", json={"login": "demo-teacher", "password": "test-teacher-password"})
+        assert teacher.json()["role"] == "teacher"
+        client.headers["Authorization"] = "Bearer " + teacher.json()["access_token"]
+        group, = client.get("/groups").json()
+        assert group["name"] == "IS-21"
+        journal = client.get(f"/groups/{group['id']}/journal").json()
+        assert any(lesson["pair_number"] == 2 and not lesson["attendance"] for lesson in journal["lessons"])
+        risks = client.get(f"/risk?group_id={group['id']}").json()
+        assert any(row["full_name"] == "Иванов Иван" for row in risks)
+
+        student = client.post("/auth/login", json={"login": "demo-student", "password": "test-student-password"})
+        assert student.json()["role"] == "student"
+        client.headers["Authorization"] = "Bearer " + student.json()["access_token"]
+        student_profile, = client.get("/students").json()
+        assert student_profile["full_name"] == "Иванов Иван"

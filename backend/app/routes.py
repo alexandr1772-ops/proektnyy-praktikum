@@ -1,14 +1,21 @@
 import csv
 import io
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Response
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from .access import Actor, DB, SESSION_SECONDS, check_group, open_session
+from .db import begin_sqlite_write
 from .models import Attendance, Group, Lesson, Role, Status, Student, Subject, User
 from .registry import find, router as registry_router, save
 from .reporting import router as reporting_router
-from .schemas import AttendanceBatch, AttendanceIn, AttendanceOut, AttendanceUpdate, LoginIn, LoginOut, StudentOut
+from .risk import calculate_risks
+from .schemas import (
+    AbsenceNotificationOut, AttendanceBatch, AttendanceIn, AttendanceOut, AttendanceUpdate,
+    LoginIn, LoginOut, StudentOut,
+)
 from .security import verify_password
 
 router = APIRouter()
@@ -36,8 +43,41 @@ def get_lesson_attendance(lesson_id: int, db: DB, actor: Actor):
     return db.scalars(query.order_by(Attendance.student_id)).all()
 
 
+@router.get("/notifications/absences", response_model=list[AbsenceNotificationOut])
+def absence_notifications(db: DB, actor: Actor):
+    if actor.role != Role.student:
+        raise HTTPException(403, "Уведомления о пропусках доступны студенту")
+    today = date.today()
+    return db.execute(
+        select(
+            Attendance.id.label("attendance_id"), Lesson.id.label("lesson_id"),
+            Lesson.lesson_date, Lesson.pair_number, Subject.name.label("subject_name"),
+        )
+        .select_from(Attendance)
+        .join(Student, Student.id == Attendance.student_id)
+        .join(Lesson, Lesson.id == Attendance.lesson_id)
+        .join(Subject, Subject.id == Lesson.subject_id)
+        .where(
+            Student.user_id == actor.id, Attendance.status == Status.absent,
+            Lesson.lesson_date.between(today - timedelta(weeks=8), today),
+        )
+        .order_by(Lesson.lesson_date.desc(), Lesson.pair_number.desc(), Attendance.id.desc())
+    ).mappings().all()
+
+
+def save_attendance(db, group_id, student_ids, conflict_message):
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(409, conflict_message) from error
+    calculate_risks(db, group_id, student_ids)
+    save(db, conflict_message)
+
+
 @router.post("/attendance", response_model=AttendanceOut, status_code=201)
 def create_attendance(data: AttendanceIn, db: DB, actor: Actor):
+    begin_sqlite_write(db)
     lesson = find(db, Lesson, data.lesson_id, lock=True)
     check_group(db, actor, lesson.group_id, write=True)
     student = find(db, Student, data.student_id, lock=True)
@@ -45,12 +85,13 @@ def create_attendance(data: AttendanceIn, db: DB, actor: Actor):
         raise HTTPException(400, "Студент не принадлежит группе занятия")
     attendance = Attendance(**data.model_dump(), marked_by=actor.id)
     db.add(attendance)
-    save(db, "Посещаемость уже отмечена")
+    save_attendance(db, lesson.group_id, [student.id], "Посещаемость уже отмечена")
     return attendance
 
 
 @router.post("/lessons/{lesson_id}/attendance/batch", response_model=list[AttendanceOut], status_code=201)
 def create_attendance_batch(lesson_id: int, data: AttendanceBatch, db: DB, actor: Actor):
+    begin_sqlite_write(db)
     lesson = find(db, Lesson, lesson_id, lock=True)
     check_group(db, actor, lesson.group_id, write=True)
     student_ids = db.scalars(
@@ -74,20 +115,23 @@ def create_attendance_batch(lesson_id: int, data: AttendanceBatch, db: DB, actor
             marked_by=actor.id,
         ))
     db.add_all(records)
-    save(db, "По занятию уже есть отметки. Измените их точечно")
+    save_attendance(db, lesson.group_id, student_ids, "По занятию уже есть отметки. Измените их точечно")
     return records
 
 
 @router.patch("/attendance/{attendance_id}", response_model=AttendanceOut)
 def update_attendance(attendance_id: int, data: AttendanceUpdate, db: DB, actor: Actor):
-    attendance = find(db, Attendance, attendance_id, lock=True)
-    lesson = find(db, Lesson, attendance.lesson_id)
+    begin_sqlite_write(db)
+    attendance = find(db, Attendance, attendance_id)
+    lesson = find(db, Lesson, attendance.lesson_id, lock=True)
     check_group(db, actor, lesson.group_id, write=True)
+    find(db, Student, attendance.student_id, lock=True)
+    db.refresh(attendance)
     attendance.status = data.status
     if "note" in data.model_fields_set:
         attendance.note = data.note
     attendance.marked_by = actor.id
-    save(db)
+    save_attendance(db, lesson.group_id, [attendance.student_id], "Не удалось обновить отметку")
     return attendance
 
 
