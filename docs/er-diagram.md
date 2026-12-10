@@ -1,6 +1,6 @@
 # ER-диаграмма базы данных
 
-Диаграмма описывает модели SQLAlchemy после спринта 2. Схему можно импортировать в dbdiagram.io из [schema.dbml](schema.dbml).
+Диаграмма описывает модели SQLAlchemy после спринта 4. Схему можно импортировать в dbdiagram.io из [schema.dbml](schema.dbml).
 
 ```mermaid
 erDiagram
@@ -14,6 +14,7 @@ erDiagram
     GROUPS ||--o{ LESSONS : attends
     SUBJECTS ||--o{ LESSONS : schedules
     STUDENTS ||--o{ ATTENDANCE : has
+    STUDENTS ||--o| RISK_SNAPSHOTS : has
     LESSONS ||--o{ ATTENDANCE : records
 
     USERS {
@@ -63,9 +64,19 @@ erDiagram
         varchar note "optional"
         int marked_by FK "optional"
     }
+    RISK_SNAPSHOTS {
+        int student_id PK,FK
+        float score
+        varchar risk_level
+        float attendance_percent
+        int absences
+        json reasons
+        datetime calculated_at
+    }
 ```
 
 - Для занятий уникальна комбинация `(group_id, lesson_date, pair_number)`.
 - Для посещаемости уникальна пара `(lesson_id, student_id)`. Внешние ключи защищают занятие и студента от удаления, пока у них есть отметки.
 - `user_id` студента может быть пустым, например у записи после импорта CSV. Администратор может создать аккаунт позднее.
 - `staff_groups` связывает преподавателя или старосту с доступными группами. `access_sessions` хранит хеш токена и срок действия.
+- `risk_snapshots` хранит один последний расчёт на студента. Уведомления формируются из текущих отметок со статусом `absent`.

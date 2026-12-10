@@ -1,5 +1,5 @@
-from datetime import date, time
-from typing import Annotated
+from datetime import date, datetime, time
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -11,6 +11,7 @@ GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 LoginName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
 Note = Annotated[str, StringConstraints(max_length=500)]
+RiskLevel = Literal["low", "medium", "high"]
 
 
 class LoginIn(BaseModel):
@@ -150,5 +151,32 @@ class RiskOut(BaseModel):
     full_name: str
     attendance_percent: float
     absences: int
-    risk_level: str
-    risk_probability: float
+    risk_level: RiskLevel
+    risk_probability: float = Field(ge=0, le=1)
+    score: float = Field(ge=0, le=1)
+    reasons: list[str] = Field(min_length=1, max_length=2)
+    calculated_at: datetime
+    stale: bool
+
+
+class JournalLessonOut(LessonOut):
+    attendance: list[AttendanceOut]
+
+
+class JournalOut(BaseModel):
+    week_start: date
+    students: list[StudentOut]
+    lessons: list[JournalLessonOut]
+
+
+class WeeklySummaryOut(CountsOut):
+    week_start: date
+    summary: str
+
+
+class AbsenceNotificationOut(BaseModel):
+    attendance_id: int
+    lesson_id: int
+    lesson_date: date
+    pair_number: int
+    subject_name: str
