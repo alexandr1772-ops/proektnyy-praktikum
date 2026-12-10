@@ -87,3 +87,15 @@ Table attendance {
     (lesson_id, student_id) [unique, name: 'uq_attendance_lesson_student']
   }
 }
+
+Table risk_snapshots {
+  student_id integer [pk]
+  score float [not null, note: 'Оценка от 0 до 1']
+  risk_level varchar(6) [not null, note: 'low, medium или high']
+  attendance_percent float [not null]
+  absences integer [not null]
+  reasons json [not null]
+  calculated_at timestamp [not null]
+}
+
+Ref: students.id - risk_snapshots.student_id [delete: cascade]

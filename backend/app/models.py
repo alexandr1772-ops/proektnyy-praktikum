@@ -2,12 +2,15 @@ import enum
 from datetime import date, datetime, time
 
 from sqlalchemy import (
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Time,
     UniqueConstraint,
@@ -121,3 +124,19 @@ class Attendance(Base):
         ForeignKey("users.id"),
         nullable=True,
     )
+
+
+class RiskSnapshot(Base):
+    __tablename__ = "risk_snapshots"
+    __table_args__ = (
+        CheckConstraint("score BETWEEN 0 AND 1", name="ck_risk_score"),
+        CheckConstraint("risk_level IN ('low', 'medium', 'high')", name="ck_risk_level"),
+    )
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    score: Mapped[float] = mapped_column(Float)
+    risk_level: Mapped[str] = mapped_column(String(6))
+    attendance_percent: Mapped[float] = mapped_column(Float)
+    absences: Mapped[int] = mapped_column(Integer)
+    reasons: Mapped[list[str]] = mapped_column(JSON)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime)

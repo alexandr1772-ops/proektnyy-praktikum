@@ -46,6 +46,16 @@ class LogisticModel:
     def predict(self, values):
         return sigmoid(sum(weight * value for weight, value in zip(self.weights, scaled(values))))
 
+    def explain(self, values):
+        attendance, streak, lateness = values
+        candidates = [
+            (abs(self.weights[1] * (attendance - 1)), f"Посещаемость: {attendance:.0%}"),
+            (abs(self.weights[2] * streak / 8), f"Максимальный ряд пропусков: {streak}"),
+            (abs(self.weights[3] * lateness / 8), f"Опоздания: {lateness}"),
+        ]
+        ranked = sorted(candidates, key=lambda item: item[0], reverse=True)
+        return [label for contribution, label in ranked[:2] if contribution > 0] or [candidates[0][1]]
+
 
 def fit(examples):
     rows = [(scaled(values), label) for values, label in examples]

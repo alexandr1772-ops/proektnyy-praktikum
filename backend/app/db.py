@@ -42,3 +42,9 @@ def initialize_schema(bind):
 def get_db():
     with SessionLocal() as db:
         yield db
+
+
+def begin_sqlite_write(db):
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite has no SELECT FOR UPDATE. Reserve its writer before reading state.
+        db.execute(text("BEGIN IMMEDIATE"))

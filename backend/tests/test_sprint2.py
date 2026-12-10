@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +10,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db, initialize_schema
 from app.main import app
-from app.models import AccessSession, Group, Role, Student, Subject, User
+from app.models import AccessSession, Group, RiskSnapshot, Role, Status, Student, Subject, User
+from app.risk_model import features, trained_model
 from app.security import hash_password
 
 PASSWORD = "test-password"
@@ -262,6 +263,109 @@ def test_risk_can_filter_by_student(scenario):
     assert result["student_id"] == 1 and 0 <= result["risk_probability"] <= 1
 
 
+def test_teacher_mark_updates_journal_student_notification_and_stored_risk(scenario):
+    client, session = scenario
+    assert client.put("/students/1/account", json={"login": "student", "password": PASSWORD}).status_code == 201
+    teacher = client.post("/staff", json={
+        "login": "teacher", "password": PASSWORD, "full_name": "Teacher", "group_ids": [1],
+    })
+    assert teacher.status_code == 201
+    client.headers.update(login(client, "teacher"))
+    assert client.get("/groups/2/journal").status_code == 403
+    assert client.get("/stats/groups/2/weekly-summary").status_code == 403
+    assert client.get("/notifications/absences").status_code == 403
+
+    lesson_id = add_lesson(client)
+    date_filter = date.today().isoformat()
+    journal_path = f"/groups/1/journal?week_start={date_filter}"
+    summary_path = f"/stats/groups/1/weekly-summary?week_start={date_filter}"
+    before = client.get(journal_path).json()
+    assert before["week_start"] == (date.today() - timedelta(days=date.today().weekday())).isoformat()
+    assert before["lessons"][0]["attendance"] == []
+    assert client.get(summary_path).json()["total"] == 0
+
+    response = client.post(f"/lessons/{lesson_id}/attendance/batch", json={
+        "overrides": [{"student_id": 1, "status": "absent", "note": "Пропуск"}],
+    })
+    assert response.status_code == 201
+    with session() as db:
+        snapshot = db.get(RiskSnapshot, 1)
+        assert snapshot.risk_level == "high"
+        assert snapshot.absences == 1
+        assert 0 < snapshot.score <= 1
+        assert 1 <= len(snapshot.reasons) <= 2
+        score_before_correction = snapshot.score
+
+    staff_summary = client.get(summary_path).json()
+    assert (staff_summary["total"], staff_summary["absent"], staff_summary["attendance_percent"]) == (2, 1, 50)
+    assert "Пропусков: 1" in staff_summary["summary"]
+
+    client.headers.update(login(client, "student"))
+    journal = client.get(journal_path).json()
+    assert [row["id"] for row in journal["students"]] == [1]
+    mark, = journal["lessons"][0]["attendance"]
+    assert mark["student_id"] == 1 and mark["status"] == "absent"
+    notice, = client.get("/notifications/absences").json()
+    assert notice["attendance_id"] == mark["id"] and notice["subject_name"] == "Programming"
+    risk, = client.get("/risk?group_id=1").json()
+    assert risk["score"] == risk["risk_probability"] == score_before_correction
+    assert risk["absences"] == 1 and not risk["stale"]
+    assert client.get("/risk?group_id=1&risk_level=high").json()[0]["student_id"] == 1
+    assert client.get("/risk?group_id=1&risk_level=low").json() == []
+    assert client.get("/stats/students/1").json()["absent"] == 1
+    assert client.get(summary_path).status_code == 403
+    assert client.get("/risk?group_id=1&student_id=2").status_code == 403
+    assert client.patch(f"/attendance/{mark['id']}", json={"status": "present"}).status_code == 403
+
+    client.headers.update(login(client, "teacher"))
+    assert client.patch(f"/attendance/{mark['id']}", json={"status": "present"}).status_code == 200
+    with session() as db:
+        snapshot = db.get(RiskSnapshot, 1)
+        assert snapshot.score < score_before_correction and snapshot.absences == 0
+    client.headers.update(login(client, "student"))
+    assert client.get("/notifications/absences").json() == []
+
+
+def test_model_outage_preserves_saved_result_and_new_marks(scenario, monkeypatch):
+    client, session = scenario
+    lesson_id = add_lesson(client)
+    first = add_attendance(client, lesson_id)
+    assert first.status_code == 201
+    risk_path = "/risk?group_id=1"
+    previous, = client.get(risk_path).json()
+
+    def unavailable():
+        raise RuntimeError("model unavailable")
+
+    with monkeypatch.context() as override:
+        override.setattr("app.risk.trained_model", unavailable)
+        second = add_attendance(client, lesson_id, student_id=2, status="absent")
+        assert second.status_code == 201
+        assert client.patch(f"/attendance/{first.json()['id']}", json={"status": "absent"}).status_code == 200
+        assert client.get(risk_path).json() == [{**previous, "stale": True}]
+        assert client.get("/risk?group_id=1&student_id=2").json() == []
+        assert client.get("/stats/students/1").json()["absent"] == 1
+        with session() as db:
+            assert db.get(RiskSnapshot, 1).score == previous["score"]
+            assert db.get(RiskSnapshot, 2) is None
+
+    refreshed = client.get(risk_path).json()
+    assert len(refreshed) == 2 and all(risk["risk_level"] == "high" and not risk["stale"] for risk in refreshed)
+    with session() as db:
+        assert db.get(RiskSnapshot, 2).score == refreshed[1]["score"]
+
+
+def test_model_scores_and_explains_attendance_histories():
+    model, metrics = trained_model()
+    regular = features([Status.present] * 24)
+    absences = features([Status.absent] * 8 + [Status.late] * 2 + [Status.present] * 14)
+    assert absences == (16 / 24, 8, 2)
+    assert 0 <= model.predict(regular) < model.predict(absences) <= 1
+    assert model.explain(regular) == ["Посещаемость: 100%"]
+    assert "Максимальный ряд пропусков: 8" in model.explain(absences)
+    assert metrics == {"accuracy": 0.76, "f1": 0.6066, "test_examples": 200}
+
+
 def test_sprint1_schema_upgrades_without_erasing_rows():
     engine = create_engine("sqlite://")
     try:
@@ -274,6 +378,7 @@ def test_sprint1_schema_upgrades_without_erasing_rows():
         initialize_schema(engine)
         inspector = inspect(engine)
         assert inspector.get_indexes("students")[0]["unique"]
+        assert "risk_snapshots" in inspector.get_table_names()
         with engine.connect() as connection:
             assert connection.execute(text("SELECT id, user_id FROM students")).one() == (42, None)
             assert connection.execute(text("SELECT id, note FROM attendance")).one() == (99, None)
