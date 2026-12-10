@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                     signedIn == null -> LoginScreen(
                         modeHint = if (!config.isApi) {
                             "Демо: admin, teacher, starosta или student. Пароль: 1234"
-                        } else "Вход: admin, teacher или student • Пароль: 1234",
+                        } else "Сервер: demo-teacher, demo-student или admin",
                         useApi = config.isApi,
                         apiUrl = config.apiUrl,
                         onConnectionChange = { useApi, url ->

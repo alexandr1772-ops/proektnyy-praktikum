@@ -99,7 +99,34 @@ API_BIND_HOST=127.0.0.1
 
 **CSV.** Импорт принимает тело запроса в UTF-8 с типом `text/csv`. Первая строка — `full_name`, далее по одному имени на строку. Совпадения имён в файле или с карточками группы возвращают 409. При ошибке весь импорт откатывается. Экспорт содержит даты, пары, предметы, студентов, статусы и примечания.
 
-[Порядок показа на защите](demo/README.md) · [Архитектура](docs/architecture.md) · [Скриншот Android-клиента](demo/mobile_health_ok.jpg) · [Макеты экранов](mobile/mockups)
+[Порядок показа на защите](demo/README.md) · [Архитектура](docs/architecture.md) · [Мобильный клиент](mobile/README.md)
+
+## Мобильный клиент (Android)
+
+Android-приложение на Kotlin и Jetpack Compose лежит в папке `mobile/`. Поддерживает роли `admin`, `teacher`, `starosta` и `student`, работает с реальным REST API и с локальным демо-режимом (переключение и ввод адреса сервера есть прямо на экране входа в меню **Подключение**).
+
+Сборка и прогон проверок из папки `mobile`:
+
+```bash
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+Для подключения к локальному бэкенду:
+- на Android Emulator: `http://10.0.2.2:8000`;
+- на реальном телефоне по USB: `adb reverse tcp:8000 tcp:8000` и адрес `http://127.0.0.1:8000`;
+- по Wi-Fi: `http://<IP-ноутбука>:8000` (при `API_BIND_HOST=0.0.0.0` в локальном `.env`).
+
+Подробнее: [mobile/README.md](mobile/README.md).
+
+## Скриншоты интерфейса
+
+| Список занятий | Журнал-сетка недели | Группа риска (ML) |
+| :---: | :---: | :---: |
+| ![Список занятий](demo/screenshots/01-lessons-list.png) | ![Сетка недели](demo/screenshots/02-weekly-grid.png) | ![Группа риска](demo/screenshots/03-risk-list.png) |
+
+| Карточка студента | Экран студента | Уведомления о пропусках |
+| :---: | :---: | :---: |
+| ![Карточка студента](demo/screenshots/04-student-card.png) | ![Статистика студента](demo/screenshots/05-student-stats.png) | ![Уведомления](demo/screenshots/06-student-notifications.png) |
 
 ## Тестирование и CI
 
@@ -120,7 +147,7 @@ python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 ```text
 backend/       FastAPI, SQLAlchemy, заполнение БД, тесты и Dockerfile
 mobile/        Android-клиент и материалы
-demo/          сценарий демонстрации
+demo/          сценарий защиты и скриншоты интерфейса
 docs/          архитектура, роли, ER-схема и ML-план
 compose.yaml   API + PostgreSQL
 .github/       CI для pytest и Docker Compose
