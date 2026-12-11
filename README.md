@@ -99,7 +99,7 @@ API_BIND_HOST=127.0.0.1
 
 **CSV.** Импорт принимает тело запроса в UTF-8 с типом `text/csv`. Первая строка — `full_name`, далее по одному имени на строку. Совпадения имён в файле или с карточками группы возвращают 409. При ошибке весь импорт откатывается. Экспорт содержит даты, пары, предметы, студентов, статусы и примечания.
 
-[Порядок показа на защите](demo/README.md) · [Архитектура](docs/architecture.md) · [Мобильный клиент](mobile/README.md)
+[Архитектура](docs/architecture.md) · [Мобильный клиент](mobile/README.md)
 
 ## Мобильный клиент (Android)
 
@@ -147,7 +147,7 @@ python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 ```text
 backend/       FastAPI, SQLAlchemy, заполнение БД, тесты и Dockerfile
 mobile/        Android-клиент и материалы
-demo/          сценарий защиты и скриншоты интерфейса
+demo/          скриншоты интерфейса
 docs/          архитектура, роли, ER-схема и ML-план
 compose.yaml   API + PostgreSQL
 .github/       CI для pytest и Docker Compose
