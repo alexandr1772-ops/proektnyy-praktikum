@@ -67,8 +67,13 @@ fun ProfileScreen(
                     Avatar(account.role.label.take(1), colors.soft, colors.primary, size = 64.dp)
                     Spacer(Modifier.width(16.dp))
                     Column {
-                        Text(account.role.label, color = colors.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(account.login, color = colors.muted, fontSize = 14.sp)
+                        Text(
+                            account.fullName.ifBlank { account.role.label },
+                            color = colors.title,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text("${account.role.label} • ${account.login}", color = colors.muted, fontSize = 14.sp)
                         Spacer(Modifier.height(6.dp))
                         Badge(sourceLabel, colors.primary, colors.soft)
                     }
