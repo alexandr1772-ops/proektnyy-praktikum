@@ -139,8 +139,9 @@ fun AttendanceScreen(
                         error = null
                         bulk = true
                         students.forEach { student ->
-                            val note = draft[student.id]?.note ?: saved[student.id]?.note.orEmpty()
-                            draft[student.id] = Mark(student.id, AttendanceStatus.Present, note)
+                            val existing = saved[student.id]
+                            val note = draft[student.id]?.note ?: existing?.note.orEmpty()
+                            draft[student.id] = Mark(student.id, AttendanceStatus.Present, note, id = existing?.id ?: 0)
                         }
                     },
                 ) { Text("Отметить всех") }
@@ -159,7 +160,8 @@ fun AttendanceScreen(
                     enabled = !busy,
                     onSelect = { status ->
                         error = null
-                        draft[student.id] = Mark(student.id, status, mark?.note.orEmpty())
+                        val existingId = mark?.id?.takeIf { it > 0 } ?: saved[student.id]?.id ?: 0
+                        draft[student.id] = Mark(student.id, status, mark?.note.orEmpty(), id = existingId)
                     },
                     onNote = { note -> if (mark != null) draft[student.id] = mark.copy(note = note) },
                     onSave = if (!bulk && dirty && mark != null) {
